@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full m-0">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Gestión de Pendientes</title>
+    <!-- Dependencias -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style type="text/tailwindcss">
+        @theme {
+            --color-primary: #1565C0;
+            --color-primary-dark: #0D47A1;
+        }
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background-color: #f8fafc; /* bg-slate-50 */
+        }
+
+        /* Utilidades para los modales y componentes generados por JS */
+        .collapsed-group { display: none !important; }
+        
+        /* Sistema de Tabs */
+        .tab {
+            border-bottom-width: 4px;
+            border-color: transparent;
+            color: rgba(255,255,255,0.7);
+        }
+        .tab:hover {
+            color: white;
+        }
+        .tab.active {
+            border-color: white !important;
+            color: white !important;
+        }
+
+        /* Inputs inline editables */
+        .inline-input {
+            width: 100%;
+            border: 1px solid var(--color-primary);
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: inherit;
+            outline: none;
+            background: white;
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <!-- HEADER / NAVBAR -->
+    <header class="bg-primary text-white px-6 py-4 flex flex-col sm:flex-row justify-between items-center shrink-0 shadow-md gap-4 z-20">
+        <div class="flex items-center gap-4">
+            <div class="p-2 bg-white/20 rounded-lg">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight">DASHBOARD DE PENDIENTES</h1>
+                <p class="text-xs text-blue-100 uppercase tracking-widest mt-1">Seguimiento Operativo Industrial</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-3 ml-auto">
+            <span id="label-last-update" class="text-xs text-blue-100"></span>
+            <label for="excel-upload-nav" class="flex items-center gap-2 bg-white/10 hover:bg-white/20 px-4 py-2 rounded-md text-sm transition-colors border border-white/20 cursor-pointer">
+                <span>📂 Cargar Excel</span>
+            </label>
+            <input type="file" id="excel-upload-nav" class="hidden" accept=".xlsx, .xls">
+            <button id="btn-clear" class="flex items-center gap-2 bg-red-600/20 hover:bg-red-600/40 px-4 py-2 rounded-md text-sm transition-colors border border-red-400/30 font-medium hidden">
+                <span>🗑️ Limpiar</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- PANTALLA DE CARGA (EMPTY STATE) -->
+    <div class="flex-1 flex items-center justify-center min-h-0 bg-slate-50" id="pantalla-carga">
+        <div class="bg-white p-10 rounded-xl shadow-sm border border-slate-200 border-t-4 border-t-primary text-center max-w-lg">
+            <div class="text-6xl mb-6">📊</div>
+            <h2 class="text-xl font-bold text-slate-800 mb-2">Carga tu archivo Excel para comenzar</h2>
+            <p class="text-sm text-slate-500 mb-8 leading-relaxed">El archivo debe tener 2 hojas con el formato exacto:<br><b class="text-slate-700">'MOLDE PENDIENTES'</b> y <b class="text-slate-700">'MOLDE PEDIDOS'</b>.</p>
+            <label for="excel-upload-main" class="inline-block bg-primary hover:bg-primary-dark text-white font-medium px-6 py-3 rounded-lg shadow-sm cursor-pointer transition-colors text-sm">
+                📂 Cargar archivo Excel (.xlsx)
+            </label>
+            <input type="file" id="excel-upload-main" class="hidden" accept=".xlsx, .xls">
+        </div>
+    </div>
+
+    <!-- DASHBOARD PRINCIPAL -->
+    <main class="flex-1 px-6 pb-6 flex flex-col min-h-0 mt-0 hidden" id="dashboard">
+        
+        <!-- Tabs Nav -->
+        <nav class="bg-primary px-6 flex gap-8 shrink-0 -mx-6 mb-6 shadow-sm">
+            <button class="tab active py-3 px-1 font-medium text-sm transition-all outline-none" data-tab="pendientes">PENDIENTES DEL DÍA</button>
+            <button class="tab py-3 px-1 font-medium text-sm transition-all outline-none" data-tab="pedidos">PEDIDOS DE PRODUCCIÓN</button>
+        </nav>
+
+        <!-- KPIs Section -->
+        <section class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6 shrink-0" id="kpi-container">
+            <!-- Renderizado dinámicamente -->
+        </section>
+
+        <!-- Main Content Area -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col flex-1 min-h-0 overflow-hidden">
+            <!-- Filter Bar -->
+            <div class="p-4 border-b border-slate-100 flex flex-wrap justify-between items-center bg-slate-50/50 gap-4">
+                <div class="flex items-center gap-4 flex-wrap" id="filters-container">
+                    <div class="relative">
+                        <input type="text" id="search-input" placeholder="Buscar registro..." class="pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm w-64 focus:ring-2 focus:ring-blue-500 outline-none transition-all shadow-sm" />
+                        <svg class="w-4 h-4 absolute left-3 top-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                    </div>
+                    <select id="status-filter" class="bg-white border border-slate-200 px-3 py-2 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer">
+                        <option value="">Todos los Estados</option>
+                        <option value="PENDIENTE">Pendiente</option>
+                        <option value="EN PROCESO">En Proceso</option>
+                        <option value="REALIZADO">Realizado</option>
+                    </select>
+                    <!-- Filtros dinámicos -->
+                    <select id="date-filter" class="hidden bg-white border border-slate-200 px-3 py-2 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer"><option value="">Fecha: Todas</option></select>
+                    <select id="req-filter" class="hidden bg-white border border-slate-200 px-3 py-2 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer"><option value="">N° REQ: Todos</option></select>
+                    <select id="oc-filter" class="hidden bg-white border border-slate-200 px-3 py-2 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 shadow-sm cursor-pointer"><option value="">OC CLIENTE: Todos</option></select>
+                </div>
+                
+                <!-- Action Buttons -->
+                <div class="flex items-center gap-2">
+                     <button id="btn-add" class="bg-slate-800 hover:bg-slate-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+                        Agregar Registro
+                    </button>
+                    <button id="btn-export" class="border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-sm">
+                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        CSV
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table Container -->
+            <div class="overflow-y-auto flex-1 bg-white">
+                <table class="w-full text-left border-collapse" id="data-table">
+                    <thead id="table-head" class="bg-slate-50 text-slate-600 text-xs uppercase font-semibold sticky top-0 z-10 shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
+                        <!-- Columnas inyectadas por JS -->
+                    </thead>
+                    <tbody id="table-body" class="text-sm">
+                        <!-- Filas inyectadas por JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+         <!-- Footer Status -->
+        <footer class="mt-4 bg-transparent flex justify-between items-center shrink-0 text-[10px] text-slate-400 font-medium uppercase tracking-widest px-2">
+            <div>MODO OPERATIVO: LECTURA/ESCRITURA</div>
+            <div class="flex gap-4">
+                <span>VERSIÓN: 2.1.0-STABLE</span>
+            </div>
+        </footer>
+    </main>
+
+    <!-- MODAL FORMULARIO -->
+    <div class="fixed inset-0 bg-black/50 hidden justify-center items-center z-50 px-4 backdrop-blur-sm" id="form-modal">
+        <div class="bg-white p-6 rounded-xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center mb-6 shrink-0 border-b border-slate-100 pb-4">
+                <h3 id="modal-title" class="text-lg font-bold text-slate-800">Agregar Registro</h3>
+                <button class="text-slate-400 hover:text-slate-600 outline-none transition-colors" onclick="closeModal()">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="modal-form-content" class="overflow-y-auto flex-1 pr-2 space-y-4">
+                <!-- Construido dinámicamente -->
+            </div>
+            <div class="flex justify-end gap-3 mt-6 shrink-0 pt-4 border-t border-slate-100">
+                <button class="px-5 py-2.5 border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 font-medium transition-colors text-sm" onclick="closeModal()">Cancelar</button>
+                <button class="px-5 py-2.5 bg-primary text-white rounded-lg hover:bg-primary-dark font-medium transition-colors text-sm shadow-sm" onclick="saveRecord()">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ESTADO DE LA APLICACIÓN
+         */
+        let appState = {
+            activeTab: 'pendientes', // 'pendientes' | 'pedidos'
+            data: {
+                pendientes: [],
+                pedidos: []
+            },
+            filters: {
+                search: '',
+                status: '',
+                date: '',
+                req: '',
+                oc: ''
+            },
+            editingId: null // ID si se está editando
+        };
+
+        // DOM Elements
+        const elCarga = document.getElementById('pantalla-carga');
+        const elDashboard = document.getElementById('dashboard');
+        const elBtnClear = document.getElementById('btn-clear');
+        const elLastUpdate = document.getElementById('label-last-update');
+        const elKpis = document.getElementById('kpi-container');
+        const elTHead = document.getElementById('table-head');
+        const elTBody = document.getElementById('table-body');
+        const modal = document.getElementById('form-modal');
+        const modalContent = document.getElementById('modal-form-content');
+
+        /**
+         * INICIALIZAR APP
+         */
+        function initApp() {
+            const storedTime = localStorage.getItem('dash_last_update');
+            const storedPendientes = localStorage.getItem('dash_pendientes');
+            const storedPedidos = localStorage.getItem('dash_pedidos');
+
+            if (storedTime && storedPendientes && storedPedidos) {
+                appState.data.pendientes = JSON.parse(storedPendientes);
+                appState.data.pedidos = JSON.parse(storedPedidos);
+                elLastUpdate.innerText = `Última carga: ${storedTime}`;
+                populateDropdownFilters();
+                showDashboard();
+            } else {
+                showEmptyState();
+            }
+
+            setupEventListeners();
+        }
+
+        function showEmptyState() {
+            elCarga.classList.remove('hidden');
+            elDashboard.classList.add('hidden');
+            elBtnClear.classList.add('hidden');
+            elLastUpdate.innerText = '';
+        }
+
+        function showDashboard() {
+            elCarga.classList.add('hidden');
+            elDashboard.classList.remove('hidden');
+            elBtnClear.classList.remove('hidden');
+            elBtnClear.classList.add('flex'); // to restore flex layout
+            renderCurrentView();
+        }
+
+        /**
+         * LÓGICA DE EVENTOS PRINCIPALES
+         */
+        function setupEventListeners() {
+            // Manejadores carga de archivos
+            const handleFile = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                processExcelFile(file);
+                e.target.value = ''; // Reset
+            };
+            document.getElementById('excel-upload-main').addEventListener('change', handleFile);
+            document.getElementById('excel-upload-nav').addEventListener('change', handleFile);
+
+            // Botón Limpiar Datos
+            elBtnClear.addEventListener('click', () => {
+                if (confirm('¿Estás seguro que deseas eliminar todos los datos cargados?')) {
+                    localStorage.removeItem('dash_pendientes');
+                    localStorage.removeItem('dash_pedidos');
+                    localStorage.removeItem('dash_last_update');
+                    appState.data.pendientes = [];
+                    appState.data.pedidos = [];
+                    showEmptyState();
+                }
+            });
+
+            // Tabs
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.addEventListener('click', (e) => {
+                    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                    e.target.classList.add('active');
+                    appState.activeTab = e.target.dataset.tab;
+                    // Reset filters
+                    appState.filters = { search: '', status: '', date: '', req: '', oc: '' };
+                    document.getElementById('search-input').value = '';
+                    document.getElementById('status-filter').value = '';
+                    document.getElementById('date-filter').value = '';
+                    document.getElementById('req-filter').value = '';
+                    document.getElementById('oc-filter').value = '';
+                    renderCurrentView();
+                });
+            });
+
+            // Filters
+            document.getElementById('search-input').addEventListener('input', (e) => { appState.filters.search = e.target.value; renderCurrentView(); });
+            document.getElementById('status-filter').addEventListener('change', (e) => { appState.filters.status = e.target.value; renderCurrentView(); });
+            document.getElementById('date-filter').addEventListener('change', (e) => { appState.filters.date = e.target.value; renderCurrentView(); });
+            document.getElementById('req-filter').addEventListener('change', (e) => { appState.filters.req = e.target.value; renderCurrentView(); });
+            document.getElementById('oc-filter').addEventListener('change', (e) => { appState.filters.oc = e.target.value; renderCurrentView(); });
+
+            // Buttons Actions
+            document.getElementById('btn-export').addEventListener('click', exportCSV);
+            document.getElementById('btn-add').addEventListener('click', () => openModal());
+
+            // Inline Editable fields via Event Delegation
+            document.addEventListener('dblclick', (e) => {
+                const obsWrapper = e.target.closest('.obs-cell');
+                if (obsWrapper && !obsWrapper.querySelector('input')) {
+                    const id = obsWrapper.dataset.id;
+                    const val = obsWrapper.innerText === 'vacío' ? '' : obsWrapper.innerText.trim();
+                    obsWrapper.innerHTML = `<input type="text" class="inline-input focus:ring-2 focus:ring-blue-500" value="${val}" data-id="${id}" />`;
+                    const input = obsWrapper.querySelector('input');
+                    input.focus();
+                    
+                    const saveInline = () => {
+                        const newVal = input.value.trim();
+                        const item = appState.data.pendientes.find(i => i.id === id);
+                        if (item) {
+                            item.observaciones = newVal;
+                            persistData();
+                            renderCurrentView();
+                        }
+                    };
+
+                    input.addEventListener('blur', saveInline);
+                    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') input.blur(); });
+                }
+            });
+        }
+
+        /**
+         * PERSISTENCIA & UTILIDADES
+         */
+        function persistData() {
+            localStorage.setItem('dash_pendientes', JSON.stringify(appState.data.pendientes));
+            localStorage.setItem('dash_pedidos', JSON.stringify(appState.data.pedidos));
+        }
+
+        function generateId() {
+            return Date.now().toString(36) + Math.random().toString(36).substr(2);
+        }
+
+        function cycleStatus(id) {
+            const dataset = appState.activeTab === 'pendientes' ? appState.data.pendientes : appState.data.pedidos;
+            const item = dataset.find(i => i.id === id);
+            if (!item) return;
+
+            const st = (item.estado || '').toUpperCase();
+            if (st === 'PENDIENTE') item.estado = 'EN PROCESO';
+            else if (st === 'EN PROCESO') item.estado = 'REALIZADO';
+            else item.estado = 'PENDIENTE';
+
+            persistData();
+            renderCurrentView();
+        }
+
+        window.toggleStatus = cycleStatus;
+
+        /**
+         * PROCESAMIENTO EXCEL (SheetJS)
+         */
+        function processExcelFile(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = e.target.result;
+                    const workbook = XLSX.read(data, { type: 'binary' });
+
+                    const pendientesNews = [];
+                    const pedidosNews = [];
+
+                    // == HOJA PENDIENTES ==
+                    const sheetPend = workbook.Sheets['MOLDE PENDIENTES'];
+                    if (sheetPend) {
+                        const jsonPend = XLSX.utils.sheet_to_json(sheetPend, { raw: false, header: "A", defval: '' });
+                        for (let i = 1; i < jsonPend.length; i++) { // Salta header fila 0
+                            const row = jsonPend[i];
+                            const desc = String(row.B || '').trim();
+                            if (!desc || desc.toUpperCase() === 'DESCRIPCIÓN' || desc.toUpperCase() === 'DESCRIPCION') continue; // Ignorar sin descripcion
+                            
+                            pendientesNews.push({
+                                id: generateId(),
+                                fecha: String(row.A || '').trim(),
+                                descripcion: desc,
+                                estado: String(row.C || 'PENDIENTE').trim().toUpperCase(),
+                                observaciones: String(row.D || '').trim()
+                            });
+                        }
+                    }
+
+                    // == HOJA PEDIDOS ==
+                    const sheetPed = workbook.Sheets['MOLDE PEDIDOS'];
+                    if (sheetPed) {
+                        const jsonPed = XLSX.utils.sheet_to_json(sheetPed, { raw: false, header: "A", defval: '' });
+                        let lastReq = "", lastOc = "";
+                        
+                        for (let i = 1; i < jsonPed.length; i++) {
+                            const row = jsonPed[i];
+                            
+                            let aReqRaw = String(row.A || '').trim();
+                            let cOcRaw = String(row.C || '').trim();
+                            
+                            let isNewReq = false;
+                            // Update REQ
+                            if (aReqRaw && aReqRaw.toUpperCase() !== "REQ" && aReqRaw.toUpperCase() !== "N° REQ") {
+                                lastReq = aReqRaw;
+                                isNewReq = true;
+                            }
+                            let aReq = aReqRaw ? aReqRaw : lastReq;
+                            
+                            // Reset OC if new REQ and no OC provided
+                            if (isNewReq) {
+                                lastOc = cOcRaw; // Will be "" if empty, or new OC if provided
+                            } else if (cOcRaw && cOcRaw.toUpperCase() !== "OC CLIENTE") {
+                                lastOc = cOcRaw;
+                            }
+                            
+                            let cOc = cOcRaw ? cOcRaw : lastOc;
+                            
+                            // Protect against headers
+                            if (cOc.toUpperCase() === "OC CLIENTE") cOc = "";
+                            if (aReq.toUpperCase() === "REQ" || aReq.toUpperCase() === "N° REQ") aReq = "";
+
+                            const desc = String(row.E || '').trim();
+                            
+                            // Skip invalid
+                            if (!desc || !aReq || desc.toUpperCase() === 'DESCRIPCIÓN' || desc.toUpperCase() === 'DESCRIPCION') continue;
+
+                            pedidosNews.push({
+                                id: generateId(),
+                                req: aReq,
+                                ot: String(row.B || '').trim(),
+                                oc: cOc,
+                                item: String(row.D || '').trim(),
+                                descripcion: desc,
+                                um: String(row.F || '').trim(),
+                                cantidad: String(row.G || '').trim(),
+                                estado: String(row.H || 'PENDIENTE').trim().toUpperCase()
+                            });
+                        }
+                    }
+
+                    if (pendientesNews.length === 0 && pedidosNews.length === 0) {
+                        alert("No se encontraron datos válidos en las hojas 'MOLDE PENDIENTES' y 'MOLDE PEDIDOS'. Revisa el formato del Excel.");
+                        return;
+                    }
+
+                    // Actualizar estado App
+                    const timeStr = new Date().toLocaleString();
+                    appState.data.pendientes = pendientesNews;
+                    appState.data.pedidos = pedidosNews;
+                    
+                    localStorage.setItem('dash_last_update', timeStr);
+                    persistData();
+                    
+                    populateDropdownFilters();
+                    elLastUpdate.innerText = `Última carga: ${timeStr}`;
+                    showDashboard();
+
+                } catch (err) {
+                    console.error(err);
+                    alert("Ocurrió un error al procesar el archivo. Asegúrate que no esté corrupto y tenga formato valid (.xlsx)");
+                }
+            };
+            reader.readAsBinaryString(file);
+        }
+
+        function populateDropdownFilters() {
+            const reqSel = document.getElementById('req-filter');
+            const ocSel = document.getElementById('oc-filter');
+            const dateSel = document.getElementById('date-filter');
+
+            const uniqueReqs = [...new Set(appState.data.pedidos.map(i => i.req).filter(Boolean))].sort();
+            const uniqueOcs = [...new Set(appState.data.pedidos.map(i => i.oc).filter(Boolean))].sort();
+            const uniqueDates = [...new Set(appState.data.pendientes.map(i => i.fecha).filter(Boolean))].sort();
+
+            reqSel.innerHTML = `<option value="">N° REQ: Todos</option>` + uniqueReqs.map(r => `<option value="${r}">${r}</option>`).join('');
+            ocSel.innerHTML = `<option value="">OC CLIENTE: Todos</option>` + uniqueOcs.map(o => `<option value="${o}">${o}</option>`).join('');
+            dateSel.innerHTML = `<option value="">Fecha: Todas</option>` + uniqueDates.map(d => `<option value="${d}">${d}</option>`).join('');
+
+            reqSel.value = appState.filters.req || "";
+            ocSel.value = appState.filters.oc || "";
+            dateSel.value = appState.filters.date || "";
+        }
+
+        /**
+         * MOTOR DE RENDERIZADO
+         */
+        function renderCurrentView() {
+            if (appState.activeTab === 'pendientes') {
+                document.getElementById('date-filter').classList.remove('hidden');
+                document.getElementById('req-filter').classList.add('hidden');
+                document.getElementById('oc-filter').classList.add('hidden');
+                renderPendientes();
+            } else {
+                document.getElementById('date-filter').classList.add('hidden');
+                document.getElementById('req-filter').classList.remove('hidden');
+                document.getElementById('oc-filter').classList.remove('hidden');
+                renderPedidos();
+            }
+        }
+
+        // ================= RENDERING PENDIENTES =================
+        function renderPendientes() {
+            let data = appState.data.pendientes;
+            const search = appState.filters.search.toLowerCase();
+            const status = appState.filters.status.toUpperCase();
+            const fDate = appState.filters.date;
+
+            // Filtrado
+            let filtered = data.filter(item => {
+                const matchSearch = String(item.descripcion).toLowerCase().includes(search) || 
+                                    String(item.fecha).toLowerCase().includes(search) ||
+                                    String(item.observaciones).toLowerCase().includes(search);
+                const matchStatus = status === '' || (item.estado || '').toUpperCase() === status;
+                const matchDate = fDate === '' || item.fecha === fDate;
+                return matchSearch && matchStatus && matchDate;
+            });
+
+            // KPIs
+            const total = filtered.length;
+            const realized = filtered.filter(i => (i.estado||'').toUpperCase() === 'REALIZADO').length;
+            const pend = filtered.filter(i => (i.estado||'').toUpperCase() === 'PENDIENTE').length;
+            const proc = filtered.filter(i => (i.estado||'').toUpperCase() === 'EN PROCESO').length;
+            drawKPIs(total, realized, pend, proc);
+
+            // Tabla Headers
+            elTHead.innerHTML = `
+                <tr>
+                    <th class="px-6 py-3 border-b border-slate-200" width="15%">Fecha</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="35%">Descripción</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="20%">Estado</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="20%">Observaciones</th>
+                    <th class="px-6 py-3 border-b border-slate-200 text-right" width="10%">Acciones</th>
+                </tr>
+            `;
+
+            // Agrupación por Fecha
+            const groups = {};
+            filtered.forEach(item => {
+                const k = item.fecha && String(item.fecha).trim() !== '' ? item.fecha : 'Sin Fecha Asignada';
+                if (!groups[k]) groups[k] = [];
+                groups[k].push(item);
+            });
+
+            let html = '';
+            let groupIndex = 0;
+            
+            for (const date in groups) {
+                const items = groups[date];
+                const gId = `g-pend-${groupIndex++}`;
+                
+                html += `
+                    <tbody class="bg-slate-100/80 font-bold text-slate-700 cursor-pointer transition-colors hover:bg-slate-200/60" onclick="toggleGroupBody('${gId}')">
+                        <tr>
+                            <td colspan="5" class="px-6 py-2 border-y border-slate-200">
+                                <span class="flex items-center gap-2">
+                                    <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                                    ${date} 
+                                    <span class="text-slate-400 font-normal ml-2 text-xs">(${items.length} regs)</span>
+                                </span>
+                            </td>
+                        </tr>
+                    </tbody>
+                    <tbody id="${gId}" class="group-content">
+                `;
+
+                items.forEach(item => {
+                    const upper = (item.estado || 'PENDIENTE').toUpperCase();
+                    let stBg='bg-[#FFE5E5] hover:bg-red-50 border-red-100', stBadge='bg-red-600', stText='text-slate-800';
+                    if(upper==='REALIZADO'){ stBg='bg-[#E8F5E9] hover:bg-green-50 border-green-100'; stBadge='bg-green-600'; stText='text-slate-500 opacity-80';}
+                    else if(upper==='EN PROCESO'){ stBg='bg-[#FFF8E1] hover:bg-amber-50 border-amber-100'; stBadge='bg-amber-500'; }
+
+                    html += `
+                        <tr class="${stBg} border-b transition-colors ${stText}">
+                            <td class="px-6 py-3 text-slate-500 italic text-xs">${item.fecha}</td>
+                            <td class="px-6 py-3 font-medium">${item.descripcion}</td>
+                            <td class="px-6 py-3">
+                                <span class="px-3 py-1 rounded-full ${stBadge} text-white text-[10px] font-bold uppercase cursor-pointer shadow-sm transition-transform active:scale-95 inline-block" onclick="toggleStatus('${item.id}')">${item.estado || 'PENDIENTE'}</span>
+                            </td>
+                            <td class="px-6 py-3 text-slate-600 italic">
+                                <span class="obs-cell block p-1 -m-1 rounded hover:bg-black/5 border border-transparent hover:border-slate-300 cursor-text min-h-[24px] text-xs transition-colors" data-id="${item.id}" title="Doble clic para editar">${item.observaciones || '<span class="text-slate-300 not-italic">vacío</span>'}</span>
+                            </td>
+                            <td class="px-6 py-3 text-right space-x-3">
+                                <button class="text-blue-600 hover:text-blue-800 transition-colors cursor-pointer" onclick="openModal('${item.id}')" title="Editar"><svg class="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>
+                                <button class="text-red-500 hover:text-red-700 transition-colors cursor-pointer" onclick="deleteRecord('${item.id}')" title="Eliminar"><svg class="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                            </td>
+                        </tr>
+                    `;
+                });
+                html += `</tbody>`;
+            }
+
+            if(filtered.length === 0) {
+                html = `<tbody><tr><td colspan="5" class="px-6 py-12 text-center text-slate-500">No se encontraron registros 🕵️‍♂️</td></tr></tbody>`;
+            }
+
+            elTBody.innerHTML = html;
+        }
+
+        // ================= RENDERING PEDIDOS =================
+        function renderPedidos() {
+            let data = appState.data.pedidos;
+
+            const search = appState.filters.search.toLowerCase();
+            const status = appState.filters.status.toUpperCase();
+            const freq = appState.filters.req;
+            const foc = appState.filters.oc;
+
+            let filtered = data.filter(item => {
+                const matchSearch = String(item.descripcion).toLowerCase().includes(search) || 
+                                    String(item.item).toLowerCase().includes(search) ||
+                                    String(item.ot).toLowerCase().includes(search) ||
+                                    String(item.oc).toLowerCase().includes(search) ||
+                                    String(item.req).toLowerCase().includes(search);
+                const matchStatus = status === '' || (item.estado || '').toUpperCase() === status;
+                const matchReq = freq === '' || String(item.req).toUpperCase() === String(freq).toUpperCase();
+                const matchOc = foc === '' || String(item.oc).toUpperCase() === String(foc).toUpperCase();
+                return matchSearch && matchStatus && matchReq && matchOc;
+            });
+
+            // KPIs
+            const total = filtered.length;
+            const realized = filtered.filter(i => (i.estado||'').toUpperCase() === 'REALIZADO').length;
+            const pend = filtered.filter(i => (i.estado||'').toUpperCase() === 'PENDIENTE').length;
+            const proc = filtered.filter(i => (i.estado||'').toUpperCase() === 'EN PROCESO').length;
+            drawKPIs(total, realized, pend, proc);
+
+            // Tabla Headers
+            elTHead.innerHTML = `
+                <tr>
+                    <th class="px-6 py-3 border-b border-slate-200" width="10%">N° REQ</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="10%">OT</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="10%">OC CLIENTE</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="10%">ITEM</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="25%">DESCRIPCIÓN</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="5%">UM</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="5%">CANT.</th>
+                    <th class="px-6 py-3 border-b border-slate-200" width="15%">ESTADO</th>
+                    <th class="px-6 py-3 border-b border-slate-200 text-right" width="10%">ACCIONES</th>
+                </tr>
+            `;
+
+            // Agrupación por REQ
+            const groups = {};
+            filtered.forEach(item => {
+                const k = item.req && String(item.req).trim() !== '' ? item.req : 'SIN REQ';
+                if (!groups[k]) groups[k] = { oc: item.oc, items: [] };
+                groups[k].items.push(item);
+            });
+
+            let html = '';
+            let groupIndex = 0;
+
+            for (const req in groups) {
+                const gData = groups[req];
+                const gId = `g-ped-${groupIndex++}`;
+                
+                // Progreso del grupo
+                const qtyRealizadas = gData.items.filter(i => (i.estado||'').toUpperCase() === 'REALIZADO').length;
+                const qtyTotal = gData.items.length;
+                const pct = qtyTotal > 0 ? (qtyRealizadas / qtyTotal) * 100 : 0;
+                
+                let gColorStr = 'bg-amber-500'; // mixed yellow
+                let gColorHex = '#f59e0b';
+                if (pct === 100) { gColorStr = 'bg-green-500'; gColorHex = '#22c55e'; }
+                else if (pct === 0) { gColorStr = 'bg-red-500'; gColorHex = '#ef4444'; }
+
+                html += `
+                    <tbody class="bg-slate-100/80 font-bold text-slate-700 cursor-pointer transition-colors hover:bg-slate-200/60" onclick="toggleGroupBody('${gId}')">
+                        <tr>
+                            <td colspan="9" class="px-6 py-2 border-y border-slate-200">
+                                <div class="flex justify-between items-center w-full">
+                                    <div class="flex items-center gap-3">
+                                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+                                        <b>${req}</b> 
+                                        <span class="text-slate-400 font-normal ml-3">OC: ${gData.oc || '-'}</span>
+                                    </div>
+                                    <div class="flex items-center gap-4 text-xs font-normal">
+                                        <span class="text-slate-500">Ítems: ${qtyTotal}</span>
+                                        <div class="flex items-center gap-2">
+                                            <div class="w-20 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                                <div class="h-full ${gColorStr}" style="width:${pct}%"></div>
+                                            </div>
+                                            <span class="font-medium text-slate-600">${Math.round(pct)}%</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                    <tbody id="${gId}" class="group-content">
+                `;
+
+                gData.items.forEach(item => {
+                    const upper = (item.estado || 'PENDIENTE').toUpperCase();
+                    let stBg='bg-[#FFE5E5] hover:bg-red-50 border-red-100', stBadge='bg-red-600', stText='text-slate-800';
+                    if(upper==='REALIZADO'){ stBg='bg-[#E8F5E9] hover:bg-green-50 border-green-100'; stBadge='bg-green-600'; stText='text-slate-500 opacity-80';}
+                    else if(upper==='EN PROCESO'){ stBg='bg-[#FFF8E1] hover:bg-amber-50 border-amber-100'; stBadge='bg-amber-500'; }
+
+                    html += `
+                        <tr class="${stBg} border-b transition-colors ${stText}">
+                            <td class="px-6 py-3 font-medium text-xs">${item.req}</td>
+                            <td class="px-6 py-3 text-slate-500 text-xs">${item.ot}</td>
+                            <td class="px-6 py-3 text-xs">${item.oc}</td>
+                            <td class="px-6 py-3 text-slate-500 text-xs">${item.item}</td>
+                            <td class="px-6 py-3 font-medium">${item.descripcion}</td>
+                            <td class="px-6 py-3 text-slate-500 text-xs">${item.um}</td>
+                            <td class="px-6 py-3 font-bold">${item.cantidad}</td>
+                            <td class="px-6 py-3">
+                                <span class="px-3 py-1 rounded-full ${stBadge} text-white text-[10px] font-bold uppercase cursor-pointer shadow-sm transition-transform active:scale-95 inline-block" onclick="toggleStatus('${item.id}')">${item.estado || 'PENDIENTE'}</span>
+                            </td>
+                            <td class="px-6 py-3 text-right space-x-3">
+                                <button class="text-blue-600 hover:text-blue-800 transition-colors cursor-pointer" onclick="openModal('${item.id}')" title="Editar"><svg class="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>
+                                <button class="text-red-500 hover:text-red-700 transition-colors cursor-pointer" onclick="deleteRecord('${item.id}')" title="Eliminar"><svg class="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                            </td>
+                        </tr>
+                    `;
+                });
+                html += `</tbody>`;
+            }
+
+            if(filtered.length === 0) {
+                html = `<tbody><tr><td colspan="9" class="px-6 py-12 text-center text-slate-500">No se encontraron registros 🕵️‍♂️</td></tr></tbody>`;
+            }
+
+            elTBody.innerHTML = html;
+        }
+
+
+        // ================= COMPONENTES ÚTILES =================
+        function drawKPIs(total, r, p, proc) {
+            const pct = total === 0 ? 0 : Math.round((r / total) * 100);
+            
+            // Build the string properly with template literals for exact layout consistency
+            elKpis.innerHTML = `
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-center">
+                    <span class="text-slate-500 text-xs font-semibold uppercase">Total Registros</span>
+                    <span class="text-3xl font-bold text-slate-800 mt-1">${total}</span>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-center">
+                    <span class="text-slate-500 text-xs font-semibold uppercase">Cumplimiento</span>
+                    <div class="flex items-center gap-3 mt-1 w-full">
+                        <span class="text-3xl font-bold ${pct >= 80 ? 'text-green-600' : pct >= 50 ? 'text-amber-600' : 'text-red-600'}">${pct}%</span>
+                        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden flex-1">
+                            <div class="h-full ${pct >= 80 ? 'bg-green-500' : pct >= 50 ? 'bg-amber-500' : 'bg-red-500'} transition-all duration-500" style="width: ${pct}%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-center border-l-4 border-l-red-500">
+                    <span class="text-slate-500 text-xs font-semibold uppercase">Pendiente</span>
+                    <span class="text-3xl font-bold text-red-600 mt-1">${p}</span>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-center border-l-4 border-l-amber-500">
+                    <span class="text-slate-500 text-xs font-semibold uppercase">En Proceso</span>
+                    <span class="text-3xl font-bold text-amber-600 mt-1">${proc}</span>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-center border-l-4 border-l-green-500">
+                    <span class="text-slate-500 text-xs font-semibold uppercase">Realizado</span>
+                    <span class="text-3xl font-bold text-green-600 mt-1">${r}</span>
+                </div>
+            `;
+        }
+
+        window.toggleGroupBody = function(id) {
+            const el = document.getElementById(id);
+            if(el) {
+                el.classList.toggle('collapsed-group');
+            }
+        };
+
+        // ================= CRUD Y MODALES =================
+        window.deleteRecord = function(id) {
+            if(confirm('¿Eliminar este registro de forma permanente?')) {
+                const arr = appState.activeTab === 'pendientes' ? appState.data.pendientes : appState.data.pedidos;
+                const idx = arr.findIndex(i => i.id === id);
+                if(idx > -1) {
+                    arr.splice(idx, 1);
+                    persistData();
+                    renderCurrentView();
+                }
+            }
+        };
+
+        window.openModal = function(id = null) {
+            appState.editingId = id;
+            document.getElementById('modal-title').innerText = id ? 'Editar Registro' : 'Agregar Registro';
+            
+            let item = {};
+            if (id) {
+                const arr = appState.activeTab === 'pendientes' ? appState.data.pendientes : appState.data.pedidos;
+                item = arr.find(i => i.id === id) || {};
+            }
+
+            const inputClass = "w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary outline-none transition-all shadow-sm text-slate-800";
+            const selectClass = "w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary outline-none transition-all shadow-sm bg-white text-slate-800 cursor-pointer";
+            const labelClass = "block text-xs font-semibold text-slate-500 uppercase mb-1.5";
+
+            let html = '';
+            if (appState.activeTab === 'pendientes') {
+                html = `
+                    <div><label class="${labelClass}">Fecha</label><input type="text" id="fm-fecha" class="${inputClass}" value="${item.fecha||''}" placeholder="DD/MM/YYYY"></div>
+                    <div><label class="${labelClass}">Descripción</label><input type="text" id="fm-desc" class="${inputClass}" value="${item.descripcion||''}"></div>
+                    <div>
+                        <label class="${labelClass}">Estado</label>
+                        <select id="fm-est" class="${selectClass}">
+                            <option value="PENDIENTE" ${(item.estado||'')==='PENDIENTE'?'selected':''}>Pendiente</option>
+                            <option value="EN PROCESO" ${(item.estado||'')==='EN PROCESO'?'selected':''}>En Proceso</option>
+                            <option value="REALIZADO" ${(item.estado||'')==='REALIZADO'?'selected':''}>Realizado</option>
+                        </select>
+                    </div>
+                    <div><label class="${labelClass}">Observaciones</label><input type="text" id="fm-obs" class="${inputClass}" value="${item.observaciones||''}"></div>
+                `;
+            } else {
+                html = `
+                    <div class="grid grid-cols-2 gap-4">
+                        <div><label class="${labelClass}">N° REQ</label><input type="text" id="fm-req" class="${inputClass}" value="${item.req||''}"></div>
+                        <div><label class="${labelClass}">OT</label><input type="text" id="fm-ot" class="${inputClass}" value="${item.ot||''}"></div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div><label class="${labelClass}">OC Cliente</label><input type="text" id="fm-oc" class="${inputClass}" value="${item.oc||''}"></div>
+                        <div><label class="${labelClass}">Ítem</label><input type="text" id="fm-item" class="${inputClass}" value="${item.item||''}"></div>
+                    </div>
+                    <div><label class="${labelClass}">Descripción</label><input type="text" id="fm-desc" class="${inputClass}" value="${item.descripcion||''}"></div>
+                    <div class="grid grid-cols-3 gap-4">
+                        <div><label class="${labelClass}">UM</label><input type="text" id="fm-um" class="${inputClass}" value="${item.um||''}"></div>
+                        <div><label class="${labelClass}">Cantidad</label><input type="text" id="fm-cant" class="${inputClass}" value="${item.cantidad||''}"></div>
+                        <div>
+                            <label class="${labelClass}">Estado</label>
+                            <select id="fm-est" class="${selectClass}">
+                                <option value="PENDIENTE" ${(item.estado||'')==='PENDIENTE'?'selected':''}>Pendiente</option>
+                                <option value="EN PROCESO" ${(item.estado||'')==='EN PROCESO'?'selected':''}>En Proceso</option>
+                                <option value="REALIZADO" ${(item.estado||'')==='REALIZADO'?'selected':''}>Realizado</option>
+                            </select>
+                        </div>
+                    </div>
+                `;
+            }
+
+            modalContent.innerHTML = html;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        };
+
+        window.closeModal = function() {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            appState.editingId = null;
+        };
+
+        window.saveRecord = function() {
+            const arr = appState.activeTab === 'pendientes' ? appState.data.pendientes : appState.data.pedidos;
+            
+            if (appState.activeTab === 'pendientes') {
+                const desc = document.getElementById('fm-desc').value.trim();
+                if(!desc) { alert("La descripción es obligatoria."); return; }
+
+                const payload = {
+                    fecha: document.getElementById('fm-fecha').value.trim(),
+                    descripcion: desc,
+                    estado: document.getElementById('fm-est').value,
+                    observaciones: document.getElementById('fm-obs').value.trim()
+                };
+
+                if (appState.editingId) {
+                    const idx = arr.findIndex(i => i.id === appState.editingId);
+                    if(idx>-1) arr[idx] = { ...arr[idx], ...payload };
+                } else {
+                    arr.push({ id: generateId(), ...payload });
+                }
+            } else {
+                const desc = document.getElementById('fm-desc').value.trim();
+                if(!desc) { alert("La descripción es obligatoria."); return; }
+
+                const payload = {
+                    req: document.getElementById('fm-req').value.trim(),
+                    ot: document.getElementById('fm-ot').value.trim(),
+                    oc: document.getElementById('fm-oc').value.trim(),
+                    item: document.getElementById('fm-item').value.trim(),
+                    descripcion: desc,
+                    um: document.getElementById('fm-um').value.trim(),
+                    cantidad: document.getElementById('fm-cant').value.trim(),
+                    estado: document.getElementById('fm-est').value
+                };
+
+                if (appState.editingId) {
+                    const idx = arr.findIndex(i => i.id === appState.editingId);
+                    if(idx>-1) arr[idx] = { ...arr[idx], ...payload };
+                } else {
+                    arr.push({ id: generateId(), ...payload });
+                }
+            }
+
+            persistData();
+            closeModal();
+            renderCurrentView();
+        };
+
+        // ================= EXPORTACIÓN CSV =================
+        function exportCSV() {
+            let dataArr;
+
+            if (appState.activeTab === 'pendientes') {
+                const search = appState.filters.search.toLowerCase();
+                const status = appState.filters.status.toUpperCase();
+                dataArr = appState.data.pendientes.filter(item => {
+                    const matchSearch = String(item.descripcion).toLowerCase().includes(search) || String(item.fecha).toLowerCase().includes(search) || String(item.observaciones).toLowerCase().includes(search);
+                    return matchSearch && (status === '' || (item.estado || '').toUpperCase() === status);
+                }).map(i => ({ Fecha: i.fecha, Descripción: i.descripcion, Estado: i.estado, Observaciones: i.observaciones }));
+            } else {
+                const search = appState.filters.search.toLowerCase();
+                const status = appState.filters.status.toUpperCase();
+                const freq = appState.filters.req;
+                const foc = appState.filters.oc;
+                dataArr = appState.data.pedidos.filter(item => {
+                    const matchSearch = String(item.descripcion).toLowerCase().includes(search) || String(item.item).toLowerCase().includes(search) || String(item.ot).toLowerCase().includes(search);
+                    return matchSearch && 
+                           (status === '' || (item.estado || '').toUpperCase() === status) &&
+                           (freq === '' || item.req === freq) &&
+                           (foc === '' || item.oc === foc);
+                }).map(i => ({ 'N° REQ': i.req, OT: i.ot, 'OC Cliente': i.oc, Ítem: i.item, Descripción: i.descripcion, UM: i.um, Cantidad: i.cantidad, Estado: i.estado }));
+            }
+
+            if (dataArr.length === 0) {
+                alert("No hay datos para exportar.");
+                return;
+            }
+
+            // Construir CSV
+            const keys = Object.keys(dataArr[0]);
+            let csvContent = "\uFEFF"; // BOM para Excel
+            csvContent += keys.join(";") + "\n"; // usando ; para excel español
+            
+            dataArr.forEach(item => {
+                let row = keys.map(k => `"${(item[k]||'').toString().replace(/"/g, '""')}"`);
+                csvContent += row.join(";") + "\n";
+            });
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", `export_${appState.activeTab}_${new Date().getTime()}.csv`);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Boot
+        window.onload = initApp;
+
+    </script>
+</body>
+</html>
